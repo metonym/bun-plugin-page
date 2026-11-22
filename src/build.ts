@@ -15,8 +15,6 @@ export function withoutDotSlash(path: string): string {
   return path.replace(DOT_SLASH, "");
 }
 
-// The build as the plugin reads it: each output by its path relative to
-// outdir, the module it comes from, and how a page links to one.
 export type Build = {
   outdir: string;
   outputs: ReadonlyMap<string, Output>;
@@ -59,8 +57,8 @@ export function readBuild(
     output.entryPoint === undefined
       ? undefined
       : resolve(cwd, output.entryPoint);
-  // Through symlinks, as the metafile's paths are: /var is /private/var
-  // on macOS.
+  // Through symlinks, since the metafile's paths are real ones: on macOS,
+  // /var is /private/var.
   const base = realpathSync(root ?? cwd);
   const named = (module: string) => resolve(base, module);
   return { outdir, outputs, file, href, entryOf, named };

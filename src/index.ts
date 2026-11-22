@@ -7,10 +7,8 @@ import { type Build, readBuild } from "./build.ts";
 import { PageError } from "./errors.ts";
 import { lazyChunkTags } from "./hints.ts";
 
-/** Markup for the page's `<head>` and the start of its `<body>`. */
 export type Rendered = { head?: string; body?: string };
 
-/** What `page()` does to the page `Bun.build` writes. */
 export type PageOptions = {
   /**
    * The page to finish, by its entry point, as `"index.html"`.
@@ -61,8 +59,6 @@ function stylesheetLinks(html: string): { tag: string; href: string }[] {
   });
 }
 
-// The output a page's href names: relative to the page, or under the
-// build's publicPath.
 function outputOf(
   build: Build,
   page: string,
@@ -106,8 +102,8 @@ async function inline(
   return finished;
 }
 
-// The stylesheets no page links any more: this page's, now inlined, and
-// the per-chunk copies Bun writes of CSS it already put in a page's sheet.
+// Bun also writes a copy of each lazy chunk's CSS, which no page links,
+// since it already merged that CSS into the page's sheet.
 async function deleteUnlinkedSheets(
   build: Build,
   result: BuildOutput,
