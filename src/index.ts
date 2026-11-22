@@ -1,0 +1,224 @@
+import { rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+
+import type { BuildOutput, BunPlugin } from "bun";
+
+import { type Build, readBuild } from "./build.ts";
+import { PageError } from "./errors.ts";
+import { lazyChunkTags } from "./hints.ts";
+
+/** Markup for the page's `<head>` and the start of its `<body>`. */
+export type Rendered = { head?: string; body?: string };
+
+/** What `page()` does to the page `Bun.build` writes. */
+export type PageOptions = {
+  /**
+   * The page to finish, by its entry point, as `"index.html"`.
+   * @default the build's first HTML page
+   */
+  html?: string;
+  /**
+   * Whether to put the page's stylesheets in one `<style>` and delete the
+   * files; `transform` gets their CSS first, by output path, as a pruner
+   * needs.
+   * @default false
+   */
+  inlineCss?:
+    | boolean
+    | {
+        transform?: (
+          css: Readonly<Record<string, string>>,
+          result: BuildOutput,
+        ) => Record<string, string> | Promise<Record<string, string>>;
+      };
+  /**
+   * Modules whose lazy chunks the UI reaches right after hydration, as
+   * `"src/Tab.svelte"`: preloaded with the page, at low priority.
+   */
+  preload?: readonly string[];
+  /**
+   * Modules whose lazy chunks only later use needs: prefetched at the first
+   * idle moment after the page's `hydrated` performance mark, or after
+   * `load` if it never sets one.
+   */
+  prefetch?: readonly string[];
+  /**
+   * Prerendered markup, or a function that renders it once the build is
+   * done.
+   */
+  prerender?: Rendered | (() => Rendered | Promise<Rendered>);
+};
+
+const LINK = /<link\b[^>]*>/g;
+const STYLESHEET = /\brel=["']?stylesheet\b/;
+const HREF = /\bhref=["']?([^"'\s>]+)/;
+const BODY = /<body\b[^>]*>/;
+
+function stylesheetLinks(html: string): { tag: string; href: string }[] {
+  return [...html.matchAll(LINK)].flatMap(([tag]) => {
+    const href = HREF.exec(tag)?.[1];
+    return STYLESHEET.test(tag) && href !== undefined ? [{ tag, href }] : [];
+  });
+}
+
+// The output a page's href names: relative to the page, or under the
+// build's publicPath.
+function outputOf(
+  build: Build,
+  page: string,
+  href: string,
+  publicPath: string | undefined,
+): string | undefined {
+  const path =
+    publicPath !== undefined && href.startsWith(publicPath)
+      ? href.slice(publicPath.length)
+      : join(dirname(page), href);
+  return build.outputs.has(path) ? path : undefined;
+}
+
+async function inline(
+  build: Build,
+  result: BuildOutput,
+  page: string,
+  html: string,
+  options: PageOptions["inlineCss"],
+  publicPath: string | undefined,
+): Promise<string> {
+  const links = stylesheetLinks(html).flatMap((link) => {
+    const output = outputOf(build, page, link.href, publicPath);
+    return output === undefined ? [] : [{ ...link, output }];
+  });
+  if (links.length === 0) return html;
+  const read = await Promise.all(
+    links.map(
+      async ({ output }) =>
+        [output, await Bun.file(build.file(output)).text()] as const,
+    ),
+  );
+  const transform = typeof options === "object" ? options.transform : undefined;
+  const css = transform
+    ? await transform(Object.fromEntries(read), result)
+    : Object.fromEntries(read);
+  const style = `<style>${links.map(({ output }) => css[output] ?? "").join("\n")}</style>`;
+  const [first, ...rest] = links;
+  let finished = html.replace(first?.tag ?? "", style);
+  for (const { tag } of rest) finished = finished.replace(tag, "");
+  return finished;
+}
+
+// The stylesheets no page links any more: this page's, now inlined, and
+// the per-chunk copies Bun writes of CSS it already put in a page's sheet.
+async function deleteUnlinkedSheets(
+  build: Build,
+  result: BuildOutput,
+  publicPath: string | undefined,
+): Promise<void> {
+  const linked = new Set<string>();
+  for (const page of build.outputs.keys()) {
+    if (!page.endsWith(".html")) continue;
+    const html = await Bun.file(build.file(page)).text();
+    for (const { href } of stylesheetLinks(html)) {
+      const output = outputOf(build, page, href, publicPath);
+      if (output !== undefined) linked.add(output);
+    }
+  }
+  const unlinked = [...build.outputs.keys()].filter(
+    (path) => path.endsWith(".css") && !linked.has(path),
+  );
+  await Promise.all(unlinked.map((path) => rm(build.file(path))));
+  const gone = new Set(unlinked.map((path) => build.file(path)));
+  // So the caller, and any plugin after this one, see only what's on disk.
+  for (let i = result.outputs.length - 1; i >= 0; i--) {
+    const output = result.outputs[i];
+    if (output && gone.has(resolve(output.path))) result.outputs.splice(i, 1);
+  }
+}
+
+async function finish(
+  result: BuildOutput,
+  outdir: string,
+  publicPath: string | undefined,
+  root: string | undefined,
+  options: PageOptions,
+): Promise<void> {
+  const build = readBuild(result, outdir, publicPath, root);
+  const wanted =
+    options.html === undefined ? undefined : build.named(options.html);
+  const found = [...build.outputs].find(
+    ([path, output]) =>
+      path.endsWith(".html") &&
+      (wanted === undefined || build.entryOf(output) === wanted),
+  );
+  if (!found) {
+    throw new PageError(
+      "PG_NO_PAGE",
+      wanted === undefined
+        ? "bun-plugin-page: the build wrote no HTML page: give Bun.build an .html entry point"
+        : `bun-plugin-page: no page comes from ${options.html ?? ""}: name an .html entry point of the build`,
+    );
+  }
+  const [page, output] = found;
+  let html = await Bun.file(build.file(page)).text();
+  if (options.inlineCss) {
+    html = await inline(
+      build,
+      result,
+      page,
+      html,
+      options.inlineCss,
+      publicPath,
+    );
+  }
+  const rendered =
+    typeof options.prerender === "function"
+      ? await options.prerender()
+      : options.prerender;
+  const tags = lazyChunkTags(
+    build,
+    page,
+    build.entryOf(output),
+    options.preload ?? [],
+    options.prefetch ?? [],
+  );
+  html = html.replace("</head>", `${rendered?.head ?? ""}${tags.head}</head>`);
+  if (rendered?.body) {
+    html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
+  }
+  html = html.replace("</body>", `${tags.body}</body>`);
+  await Bun.write(build.file(page), html);
+  if (options.inlineCss) await deleteUnlinkedSheets(build, result, publicPath);
+}
+
+/**
+ * Finishes the HTML page `Bun.build` writes, once it's on disk: inlines
+ * its CSS, adds hints for the chunks it loads later, and puts prerendered
+ * markup in it.
+ */
+export function page(options: PageOptions = {}): BunPlugin {
+  return {
+    name: "bun-plugin-page",
+    setup(build) {
+      // compat: Bun.plugin() at runtime has no config, though the type says
+      // it does; there's no page to finish there.
+      const config:
+        | {
+            metafile?: boolean | string;
+            outdir?: string;
+            publicPath?: string;
+            root?: string;
+          }
+        | undefined = build.config;
+      if (!config) return;
+      config.metafile = true;
+      const { outdir, publicPath, root } = config;
+      build.onEnd(async (result) => {
+        // A failed build, or one held in memory, has no page on disk.
+        if (!result.success || outdir === undefined) return;
+        await finish(result, resolve(outdir), publicPath, root, options);
+      });
+    },
+  };
+}
+
+export type { PageErrorCode, PageErrorKind } from "./errors.ts";
+export { PageError } from "./errors.ts";
