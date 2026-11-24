@@ -23,8 +23,8 @@ await Bun.build({
 | `prefetch` | modules whose lazy chunks are prefetched after hydration | none |
 | `prerender` | markup for `<head>` and the start of `<body>`, or a function that renders it | none |
 
-Modules are named as the build sees them, from its `root`:
-`"src/Tabs.svelte"`.
+Modules are named as the build sees them,
+from its `root`: `"src/Tabs.svelte"`.
 The plugin turns the build's `metafile` on, which it reads,
 and does nothing for a failed build or one without `outdir`.
 
@@ -43,8 +43,8 @@ a pruner goes there.
 
 ## `preload` and `prefetch`
 
-A chunk the page loads with a static import already has Bun's
-`modulepreload`.
+A chunk the page loads with a static import already has
+Bun's `modulepreload`.
 For a lazy chunk, `preload` adds one at low priority,
 for what the UI reaches right after hydration,
 and `prefetch` adds a small script that prefetches the chunk at the
@@ -90,5 +90,5 @@ and rejects the `Bun.build` call:
 
 ## Related
 
-- [svelte-bun](https://github.com/metonym/svelte-bun):
-  compiles Svelte for the same `Bun.build`
+- [svelte-bun](https://github.com/metonym/svelte-bun): compiles Svelte
+  for the same `Bun.build`

@@ -44,8 +44,8 @@ const PREFETCH_SCRIPT = (hrefs: readonly string[]) =>
   `<script>(()=>{let done=false;const go=()=>{if(done)return;done=true;(window.requestIdleCallback||setTimeout)(()=>{for(const href of ${JSON.stringify(hrefs)}){const link=document.createElement("link");link.rel="prefetch";link.as="script";link.crossOrigin="";link.href=href;document.head.append(link)}})};new PerformanceObserver((list,observer)=>{if(list.getEntriesByName("hydrated").length){observer.disconnect();go()}}).observe({type:"mark",buffered:true});addEventListener("load",go)})()</script>`;
 
 // Prefetching is a script that waits for hydration, since a prefetch link
-// in the HTML would start at once and take bandwidth from the first
-// render.
+// in the HTML would start at once and take bandwidth from the
+// first render.
 export function lazyChunkTags(
   build: Build,
   page: string,

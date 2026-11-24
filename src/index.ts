@@ -17,8 +17,8 @@ export type PageOptions = {
   html?: string;
   /**
    * Whether to put the page's stylesheets in one `<style>` and delete the
-   * files; `transform` gets their CSS first, by output path, as a pruner
-   * needs.
+   * files; `transform` gets their CSS first, by output path, as a
+   * pruner needs.
    * @default false
    */
   inlineCss?:
@@ -41,8 +41,8 @@ export type PageOptions = {
    */
   prefetch?: readonly string[];
   /**
-   * Prerendered markup, or a function that renders it once the build is
-   * done.
+   * Prerendered markup, or a function that renders it once the build
+   * is done.
    */
   prerender?: Rendered | (() => Rendered | Promise<Rendered>);
 };

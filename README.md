@@ -83,7 +83,8 @@ await Bun.build({
 });
 ```
 
-`prerender` puts server-rendered markup in the page too
+`prerender` puts server-rendered markup in the page
+too
 ([Options](https://github.com/metonym/bun-plugin-page/blob/master/docs/options.md#prerender)).
 
 ## Docs

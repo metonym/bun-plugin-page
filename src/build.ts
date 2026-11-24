@@ -46,8 +46,8 @@ export function readBuild(
     ]),
   );
   const file = (output: string) => join(outdir, output);
-  // As Bun's own links are: relative to the page, unless the build sets a
-  // publicPath.
+  // As Bun's own links are: relative to the page, unless the build sets
+  // a publicPath.
   const href = (output: string, page: string) =>
     publicPath === undefined
       ? `./${relative(dirname(file(page)), file(output))}`
