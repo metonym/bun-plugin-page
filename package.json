@@ -1,6 +1,6 @@
 {
   "name": "bun-plugin-page",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Finish the page Bun.build writes for its first load.",
   "license": "MIT",
   "author": "Eric Liu (https://github.com/metonym)",
