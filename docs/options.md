@@ -15,13 +15,14 @@ await Bun.build({
 });
 ```
 
-| Option | Does | Default |
-| :--- | :--- | :--- |
-| `html` | the page to finish, by its entry point | the build's first HTML page |
-| `inlineCss` | puts the page's stylesheets in one `<style>`, and deletes the CSS files | off |
-| `preload` | modules whose lazy chunks get a low-priority `modulepreload` | none |
-| `prefetch` | modules whose lazy chunks are prefetched after hydration | none |
-| `prerender` | markup for `<head>` and the start of `<body>`, or a function that renders it | none |
+| Option      | Does                                                                         | Default                     |
+| :---------- | :--------------------------------------------------------------------------- | :-------------------------- |
+| `html`      | the page to finish, by its entry point                                       | the build's first HTML page |
+| `inlineCss` | puts the page's stylesheets in one `<style>`, and deletes the CSS files      | off                         |
+| `preload`   | modules whose lazy chunks get a low-priority `modulepreload`                 | none                        |
+| `prefetch`  | modules whose lazy chunks are prefetched after hydration                     | none                        |
+| `prerender` | markup for `<head>` and the start of `<body>`, or a function that renders it | none                        |
+| `minify`    | drops the page's comments and collapses its whitespace, last                  | off                         |
 
 Modules are named as the build sees them,
 from its `root`: `"src/Tabs.svelte"`.
@@ -73,14 +74,27 @@ which runs once the build is done.
 `head` goes before `</head>`, and `body` right after the `<body>` tag,
 whatever its attributes.
 
+## `minify`
+
+`Bun.build({ minify: true })` minifies the scripts
+and styles it bundles, not the page around them,
+whose comments ship to every visitor.
+`minify` drops them and collapses each run of whitespace to one space,
+after `inlineCss`, `prerender` and the hints.
+It never removes a space outright, since one between two inline
+elements renders.
+`<script>`, `<style>`, `<pre>` and `<textarea>` stay as written,
+and so does a comment starting `<!--!`, for one that must ship,
+such as a license.
+
 ## Errors
 
 Every error is a `PageError`, with a `code`,
 and rejects the `Bun.build` call:
 
-| Code | When |
-| :--- | :--- |
-| `PG_NO_PAGE` | the build wrote no HTML page, or none for `html` |
+| Code               | When                                                       |
+| :----------------- | :--------------------------------------------------------- |
+| `PG_NO_PAGE`       | the build wrote no HTML page, or none for `html`           |
 | `PG_UNKNOWN_ENTRY` | a `preload` or `prefetch` module has no chunk in the build |
 
 ## Not supported

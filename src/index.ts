@@ -6,6 +6,7 @@ import type { BuildOutput, BunPlugin } from "bun";
 import { type Build, readBuild } from "./build.ts";
 import { PageError } from "./errors.ts";
 import { lazyChunkTags } from "./hints.ts";
+import { minifyHtml } from "./minify.ts";
 
 export type Rendered = { head?: string; body?: string };
 
@@ -45,6 +46,13 @@ export type PageOptions = {
    * is done.
    */
   prerender?: Rendered | (() => Rendered | Promise<Rendered>);
+  /**
+   * Whether to drop the page's comments and collapse its whitespace, last,
+   * after the other steps; `<script>`, `<style>`, `<pre>` and `<textarea>`
+   * stay as written, and a comment starting `<!--!` stays.
+   * @default false
+   */
+  minify?: boolean;
 };
 
 const LINK = /<link\b[^>]*>/g;
@@ -181,6 +189,7 @@ async function finish(
     html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
   }
   html = html.replace("</body>", `${tags.body}</body>`);
+  if (options.minify) html = minifyHtml(html);
   await Bun.write(build.file(page), html);
   if (options.inlineCss) await deleteUnlinkedSheets(build, result, publicPath);
 }

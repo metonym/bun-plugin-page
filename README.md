@@ -12,13 +12,13 @@ the build fails and says which one.
 
 Measured on sveld's playground, a Svelte app with Carbon and lazy tabs:
 
-| `dist/index.html` | `Bun.build` | with `page()` |
-| :--- | ---: | ---: |
-| stylesheets the first paint waits for | 1 | 0 |
-| CSS files written | 2 | 0 |
-| CSS in the page, after Carbon's prune | 0 B | 90,046 B |
-| low-priority preloads for the lazy tabs | 0 | 2 |
-| prefetch of the parser after hydration | no | yes |
+| `dist/index.html`                       | `Bun.build` | with `page()` |
+| :-------------------------------------- | ----------: | ------------: |
+| stylesheets the first paint waits for   |           1 |             0 |
+| CSS files written                       |           2 |             0 |
+| CSS in the page, after Carbon's prune   |         0 B |      90,046 B |
+| low-priority preloads for the lazy tabs |           0 |             2 |
+| prefetch of the parser after hydration  |          no |           yes |
 
 ## Quick start
 
@@ -58,9 +58,9 @@ With a CSS pruner, carbon-preprocess-svelte's,
 as sveld's playground builds:
 
 ```ts
+import { page } from "bun-plugin-page";
 // build.ts
 import { optimizeCarbonBun } from "carbon-preprocess-svelte";
-import { page } from "bun-plugin-page";
 import { svelte } from "svelte-bun";
 
 const carbon = optimizeCarbonBun();
