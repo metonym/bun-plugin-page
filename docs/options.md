@@ -15,14 +15,15 @@ await Bun.build({
 });
 ```
 
-| Option      | Does                                                                         | Default                     |
-| :---------- | :--------------------------------------------------------------------------- | :-------------------------- |
-| `html`      | the page to finish, by its entry point                                       | the build's first HTML page |
-| `inlineCss` | puts the page's stylesheets in one `<style>`, and deletes the CSS files      | off                         |
-| `preload`   | modules whose lazy chunks get a low-priority `modulepreload`                 | none                        |
-| `prefetch`  | modules whose lazy chunks are prefetched after hydration                     | none                        |
-| `prerender` | markup for `<head>` and the start of `<body>`, or a function that renders it | none                        |
+| Option      | Does                                                                          | Default                     |
+| :---------- | :---------------------------------------------------------------------------- | :-------------------------- |
+| `html`      | the page to finish, by its entry point                                        | the build's first HTML page |
+| `inlineCss` | puts the page's stylesheets in one `<style>`, and deletes the CSS files       | off                         |
+| `preload`   | modules whose lazy chunks get a low-priority `modulepreload`                  | none                        |
+| `prefetch`  | modules whose lazy chunks are prefetched after hydration                      | none                        |
+| `prerender` | markup for `<head>` and the start of `<body>`, or a function that renders it  | none                        |
 | `minify`    | drops the page's comments and collapses its whitespace, last                  | off                         |
+| `routes`    | each route's module, so the page preloads the chunks of the route it opens at | none                        |
 
 Modules are named as the build sees them,
 from its `root`: `"src/Tabs.svelte"`.
@@ -74,6 +75,34 @@ which runs once the build is done.
 `head` goes before `</head>`, and `body` right after the `<body>` tag,
 whatever its attributes.
 
+## `routes`
+
+A single-page app's router loads each page with a dynamic `import()`,
+so a cold load of a deep link waits on the entry, then the router,
+then the page's chunk, then its imports, one after another.
+`routes` maps each path to the module the router imports for it:
+
+```ts
+page({
+  routes: {
+    entries: () => ({ "/": "src/Home.svelte", "/about": "src/About.svelte" }),
+    shell: ["src/App.svelte"],
+    exclude: (path) => path.startsWith("/framed/"),
+  },
+});
+```
+
+The page gets a small script and a manifest of each route's chunks,
+minus what the page and `shell` load anyway;
+it reads `location.pathname` and adds a `modulepreload` for each chunk
+of that route as the page parses.
+The manifest is in the page, since fetching it would cost the round trip
+it saves.
+A trailing slash matches the path without it.
+A route's links resolve as Bun's own do,
+so an app served at nested paths sets the build's `publicPath`.
+A module no chunk comes from fails with `PG_UNKNOWN_ENTRY`.
+
 ## `minify`
 
 `Bun.build({ minify: true })` minifies the scripts
@@ -92,10 +121,10 @@ such as a license.
 Every error is a `PageError`, with a `code`,
 and rejects the `Bun.build` call:
 
-| Code               | When                                                       |
-| :----------------- | :--------------------------------------------------------- |
-| `PG_NO_PAGE`       | the build wrote no HTML page, or none for `html`           |
-| `PG_UNKNOWN_ENTRY` | a `preload` or `prefetch` module has no chunk in the build |
+| Code               | When                                                                 |
+| :----------------- | :------------------------------------------------------------------- |
+| `PG_NO_PAGE`       | the build wrote no HTML page, or none for `html`                     |
+| `PG_UNKNOWN_ENTRY` | a `preload`, `prefetch` or `routes` module has no chunk in the build |
 
 ## Not supported
 

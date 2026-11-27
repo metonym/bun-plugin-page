@@ -5,7 +5,7 @@ import type { BuildOutput, BunPlugin } from "bun";
 
 import { type Build, readBuild } from "./build.ts";
 import { PageError } from "./errors.ts";
-import { lazyChunkTags } from "./hints.ts";
+import { lazyChunkTags, type Routes, routeTags } from "./hints.ts";
 import { minifyHtml } from "./minify.ts";
 
 export type Rendered = { head?: string; body?: string };
@@ -46,6 +46,19 @@ export type PageOptions = {
    * is done.
    */
   prerender?: Rendered | (() => Rendered | Promise<Rendered>);
+  /**
+   * The routes of a single-page app, each with the module its router
+   * imports for it: the page preloads the chunks of the route it opens
+   * at, minus what the page and `shell` load anyway. `entries` can be a
+   * function, run once the build is done.
+   */
+  routes?: Omit<Routes, "entries"> & {
+    entries:
+      | Readonly<Record<string, string>>
+      | (() =>
+          | Readonly<Record<string, string>>
+          | Promise<Readonly<Record<string, string>>>);
+  };
   /**
    * Whether to drop the page's comments and collapse its whitespace, last,
    * after the other steps; `<script>`, `<style>`, `<pre>` and `<textarea>`
@@ -184,7 +197,19 @@ async function finish(
     options.preload ?? [],
     options.prefetch ?? [],
   );
-  html = html.replace("</head>", `${rendered?.head ?? ""}${tags.head}</head>`);
+  const routing = options.routes
+    ? routeTags(build, page, build.entryOf(output), {
+        ...options.routes,
+        entries:
+          typeof options.routes.entries === "function"
+            ? await options.routes.entries()
+            : options.routes.entries,
+      })
+    : "";
+  html = html.replace(
+    "</head>",
+    `${rendered?.head ?? ""}${tags.head}${routing}</head>`,
+  );
   if (rendered?.body) {
     html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
   }

@@ -15,7 +15,7 @@ function staticImports(build: Build, from: string, into: Set<string>): void {
 function chunksOf(
   build: Build,
   entries: readonly string[],
-  option: "preload" | "prefetch",
+  option: "preload" | "prefetch" | "routes",
 ): Set<string> {
   const wanted = new Map(entries.map((entry) => [build.named(entry), entry]));
   const named = new Set<string>();
@@ -75,4 +75,65 @@ export function lazyChunkTags(
     ? PREFETCH_SCRIPT(later.map((path) => build.href(path, page)))
     : "";
   return { head, body };
+}
+
+export type Routes = {
+  // A path the router serves → the module it imports for it.
+  entries: Readonly<Record<string, string>>;
+  // Modules every route loads first, beyond the page's own entry.
+  shell?: readonly string[];
+  exclude?: (path: string) => boolean;
+};
+
+// The script reads location.pathname and preloads that route's chunks as
+// the page parses. The manifest is in the page, since fetching it would
+// cost the round trip it saves; chunks shared between routes are listed
+// once and named by index.
+const ROUTES_SCRIPT = (manifest: string) =>
+  `<script>(()=>{const m=${manifest};let p=location.pathname;if(p.length>1&&p.endsWith("/"))p=p.slice(0,-1);for(const i of m.r[p]||[]){const l=document.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=m.h[i];document.head.append(l)}})()</script>`;
+
+// Each route's static chunks, minus what the page and the shell load
+// anyway, so a cold load of a route asks for its chunks at once instead
+// of after the entry, the shell, and the route's own chunk in turn.
+export function routeTags(
+  build: Build,
+  page: string,
+  pageEntry: string | undefined,
+  routes: Routes,
+): string {
+  const loaded = new Set<string>();
+  for (const [path, output] of build.outputs) {
+    if (path.endsWith(".js") && build.entryOf(output) === pageEntry) {
+      staticImports(build, path, loaded);
+    }
+  }
+  for (const chunk of chunksOf(build, routes.shell ?? [], "routes")) {
+    loaded.add(chunk);
+  }
+  const hrefs: string[] = [];
+  const index = new Map<string, number>();
+  const table: Record<string, number[]> = {};
+  for (const [path, module] of Object.entries(routes.entries)) {
+    if (routes.exclude?.(path)) continue;
+    const chunks = [...chunksOf(build, [module], "routes")]
+      .filter((chunk) => chunk.endsWith(".js") && !loaded.has(chunk))
+      .sort();
+    if (chunks.length === 0) continue;
+    table[path.length > 1 ? path.replace(/\/$/, "") : path] = chunks.map(
+      (chunk) => {
+        const known = index.get(chunk);
+        if (known !== undefined) return known;
+        hrefs.push(build.href(chunk, page));
+        index.set(chunk, hrefs.length - 1);
+        return hrefs.length - 1;
+      },
+    );
+  }
+  if (Object.keys(table).length === 0) return "";
+  // < escaped, so no route or path can end the script early.
+  const manifest = JSON.stringify({ h: hrefs, r: table }).replace(
+    /</g,
+    "\\u003c",
+  );
+  return ROUTES_SCRIPT(manifest);
 }
