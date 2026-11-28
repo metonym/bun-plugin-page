@@ -206,10 +206,8 @@ async function finish(
             : options.routes.entries,
       })
     : "";
-  html = html.replace(
-    "</head>",
-    `${rendered?.head ?? ""}${tags.head}${routing}</head>`,
-  );
+  html = html.replace("</head>", `${rendered?.head ?? ""}${tags.head}</head>`);
+  html = beforeBlocking(html, routing);
   if (rendered?.body) {
     html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
   }
@@ -219,6 +217,22 @@ async function finish(
   if (options.inlineCss) await deleteUnlinkedSheets(build, result, publicPath);
 }
 
+// A classic inline script waits for every stylesheet above it, so the
+// routes script goes before the head's first stylesheet, style or script,
+// and its preloads start as the page parses.
+const BLOCKING =
+  /<link\b[^>]*\brel=["']?stylesheet\b[^>]*>|<style\b|<script\b/i;
+
+function beforeBlocking(html: string, tag: string): string {
+  if (tag === "") return html;
+  const head = html.search(/<head\b[^>]*>/i);
+  const end = html.indexOf("</head>");
+  if (head === -1 || end === -1)
+    return html.replace("</head>", `${tag}</head>`);
+  const found = BLOCKING.exec(html.slice(head, end));
+  const at = found ? head + found.index : end;
+  return `${html.slice(0, at)}${tag}${html.slice(at)}`;
+}
 /**
  * Finishes the HTML page `Bun.build` writes, once it's on disk: inlines
  * its CSS, adds hints for the chunks it loads later, and puts prerendered

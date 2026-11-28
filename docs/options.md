@@ -87,6 +87,7 @@ page({
   routes: {
     entries: () => ({ "/": "src/Home.svelte", "/about": "src/About.svelte" }),
     shell: ["src/App.svelte"],
+    preloadShell: true,
     exclude: (path) => path.startsWith("/framed/"),
   },
 });
@@ -96,6 +97,18 @@ The page gets a small script and a manifest of each route's chunks,
 minus what the page and `shell` load anyway;
 it reads `location.pathname` and adds a `modulepreload` for each chunk
 of that route as the page parses.
+The script goes before the page's first stylesheet,
+since an inline script waits for every stylesheet above it.
+
+`shell` names the modules every route loads first.
+When the page imports them statically,
+their chunks load anyway and are left out.
+When its entry imports the shell with `import()`,
+as a router app's does, `preloadShell: true` preloads the shell's chunks
+too, listed once, on every route `exclude` doesn't skip:
+otherwise they wait for the entry, then the shell, then their imports.
+`exclude` matters for a page that loads without the shell,
+such as an example framed in an `<iframe>`.
 The manifest is in the page, since fetching it would cost the round trip
 it saves.
 A trailing slash matches the path without it.

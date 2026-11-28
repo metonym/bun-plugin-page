@@ -82,15 +82,19 @@ export type Routes = {
   entries: Readonly<Record<string, string>>;
   // Modules every route loads first, beyond the page's own entry.
   shell?: readonly string[];
+  // Preload the shell's chunks too, on every route not excluded, for a
+  // page whose entry imports its shell lazily, as a router app's does.
+  preloadShell?: boolean;
   exclude?: (path: string) => boolean;
 };
 
 // The script reads location.pathname and preloads that route's chunks as
-// the page parses. The manifest is in the page, since fetching it would
-// cost the round trip it saves; chunks shared between routes are listed
-// once and named by index.
+// the page parses, the shell's first when the manifest lists them in `s`.
+// The manifest is in the page, since fetching it would cost the round
+// trip it saves; chunks shared between routes are listed once and named
+// by index.
 const ROUTES_SCRIPT = (manifest: string) =>
-  `<script>(()=>{const m=${manifest};let p=location.pathname;if(p.length>1&&p.endsWith("/"))p=p.slice(0,-1);for(const i of m.r[p]||[]){const l=document.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=m.h[i];document.head.append(l)}})()</script>`;
+  `<script>(()=>{const m=${manifest};let p=location.pathname;if(p.length>1&&p.endsWith("/"))p=p.slice(0,-1);const r=m.r[p];if(!r)return;for(const i of (m.s||[]).concat(r)){const l=document.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=m.h[i];document.head.append(l)}})()</script>`;
 
 // Each route's static chunks, minus what the page and the shell load
 // anyway, so a cold load of a route asks for its chunks at once instead
@@ -107,33 +111,38 @@ export function routeTags(
       staticImports(build, path, loaded);
     }
   }
-  for (const chunk of chunksOf(build, routes.shell ?? [], "routes")) {
-    loaded.add(chunk);
-  }
+  const shell = [...chunksOf(build, routes.shell ?? [], "routes")]
+    .filter((chunk) => chunk.endsWith(".js") && !loaded.has(chunk))
+    .sort();
+  for (const chunk of shell) loaded.add(chunk);
   const hrefs: string[] = [];
   const index = new Map<string, number>();
+  const indexOf = (chunk: string) => {
+    const known = index.get(chunk);
+    if (known !== undefined) return known;
+    hrefs.push(build.href(chunk, page));
+    index.set(chunk, hrefs.length - 1);
+    return hrefs.length - 1;
+  };
+  const preloadShell = routes.preloadShell === true && shell.length > 0;
+  const shellIndexes = preloadShell ? shell.map(indexOf) : [];
   const table: Record<string, number[]> = {};
   for (const [path, module] of Object.entries(routes.entries)) {
     if (routes.exclude?.(path)) continue;
     const chunks = [...chunksOf(build, [module], "routes")]
       .filter((chunk) => chunk.endsWith(".js") && !loaded.has(chunk))
       .sort();
-    if (chunks.length === 0) continue;
-    table[path.length > 1 ? path.replace(/\/$/, "") : path] = chunks.map(
-      (chunk) => {
-        const known = index.get(chunk);
-        if (known !== undefined) return known;
-        hrefs.push(build.href(chunk, page));
-        index.set(chunk, hrefs.length - 1);
-        return hrefs.length - 1;
-      },
-    );
+    // A route with no chunks of its own still gets the shell's.
+    if (chunks.length === 0 && !preloadShell) continue;
+    table[path.length > 1 ? path.replace(/\/$/, "") : path] =
+      chunks.map(indexOf);
   }
   if (Object.keys(table).length === 0) return "";
   // < escaped, so no route or path can end the script early.
-  const manifest = JSON.stringify({ h: hrefs, r: table }).replace(
-    /</g,
-    "\\u003c",
-  );
+  const manifest = JSON.stringify({
+    h: hrefs,
+    r: table,
+    ...(preloadShell && { s: shellIndexes }),
+  }).replace(/</g, "\\u003c");
   return ROUTES_SCRIPT(manifest);
 }
