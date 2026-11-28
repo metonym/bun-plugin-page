@@ -6,7 +6,7 @@ import type { BuildOutput, BunPlugin } from "bun";
 import { type Build, readBuild } from "./build.ts";
 import { PageError } from "./errors.ts";
 import { lazyChunkTags, type Routes, routeTags } from "./hints.ts";
-import { minifyHtml } from "./minify.ts";
+import { collapseSpace, dropComments } from "./minify.ts";
 
 export type Rendered = { head?: string; body?: string };
 
@@ -62,7 +62,9 @@ export type PageOptions = {
   /**
    * Whether to drop the page's comments and collapse its whitespace, last,
    * after the other steps; `<script>`, `<style>`, `<pre>` and `<textarea>`
-   * stay as written, and a comment starting `<!--!` stays.
+   * stay as written, and a comment starting `<!--!` stays. Comments in
+   * the `prerender` markup stay too: they're a framework's
+   * hydration markers.
    * @default false
    */
   minify?: boolean;
@@ -206,13 +208,17 @@ async function finish(
             : options.routes.entries,
       })
     : "";
+  // The page's comments go before the prerendered markup comes in: a
+  // framework's hydration markers are comments, such as Svelte's <!--[-->
+  // and React's <!--$-->, and hydrate walks them.
+  if (options.minify) html = dropComments(html);
   html = html.replace("</head>", `${rendered?.head ?? ""}${tags.head}</head>`);
   html = beforeBlocking(html, routing);
   if (rendered?.body) {
     html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
   }
   html = html.replace("</body>", `${tags.body}</body>`);
-  if (options.minify) html = minifyHtml(html);
+  if (options.minify) html = collapseSpace(html);
   await Bun.write(build.file(page), html);
   if (options.inlineCss) await deleteUnlinkedSheets(build, result, publicPath);
 }

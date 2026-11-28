@@ -128,6 +128,10 @@ elements renders.
 `<script>`, `<style>`, `<pre>` and `<textarea>` stay as written,
 and so does a comment starting `<!--!`, for one that must ship,
 such as a license.
+Comments in the markup `prerender` returns stay too:
+Svelte, React and Vue mark what `hydrate` walks with comments,
+such as `<!--[-->` and `<!--]-->`, and without them a framework throws
+the prerendered page away and mounts it again.
 
 ## Errors
 
