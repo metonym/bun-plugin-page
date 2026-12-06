@@ -3,10 +3,15 @@ import { dirname, join, resolve } from "node:path";
 
 import type { BuildOutput, BunPlugin } from "bun";
 
+import { mapLimit } from "./bounded.ts";
 import { type Build, readBuild } from "./build.ts";
 import { PageError } from "./errors.ts";
 import { lazyChunkTags, type Routes, routeTags } from "./hints.ts";
 import { collapseSpace, dropComments } from "./minify.ts";
+
+// Stylesheets read or deleted at once, so a build with hundreds never
+// opens them all together.
+const FILES_AT_ONCE = 32;
 
 export type Rendered = { head?: string; body?: string };
 
@@ -108,11 +113,11 @@ async function inline(
     return output === undefined ? [] : [{ ...link, output }];
   });
   if (links.length === 0) return html;
-  const read = await Promise.all(
-    links.map(
-      async ({ output }) =>
-        [output, await Bun.file(build.file(output)).text()] as const,
-    ),
+  const read = await mapLimit(
+    links,
+    FILES_AT_ONCE,
+    async ({ output }) =>
+      [output, await Bun.file(build.file(output)).text()] as const,
   );
   const transform = typeof options === "object" ? options.transform : undefined;
   const css = transform
@@ -144,7 +149,7 @@ async function deleteUnlinkedSheets(
   const unlinked = [...build.outputs.keys()].filter(
     (path) => path.endsWith(".css") && !linked.has(path),
   );
-  await Promise.all(unlinked.map((path) => rm(build.file(path))));
+  await mapLimit(unlinked, FILES_AT_ONCE, (path) => rm(build.file(path)));
   const gone = new Set(unlinked.map((path) => build.file(path)));
   // So the caller, and any plugin after this one, see only what's on disk.
   for (let i = result.outputs.length - 1; i >= 0; i--) {
