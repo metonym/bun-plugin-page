@@ -125,7 +125,7 @@ async function inline(
     : Object.fromEntries(read);
   const style = `<style>${links.map(({ output }) => css[output] ?? "").join("\n")}</style>`;
   const [first, ...rest] = links;
-  let finished = html.replace(first?.tag ?? "", style);
+  let finished = html.replace(first?.tag ?? "", () => style);
   for (const { tag } of rest) finished = finished.replace(tag, "");
   return finished;
 }
@@ -217,12 +217,16 @@ async function finish(
   // framework's hydration markers are comments, such as Svelte's <!--[-->
   // and React's <!--$-->, and hydrate walks them.
   if (options.minify) html = dropComments(html);
-  html = html.replace("</head>", `${rendered?.head ?? ""}${tags.head}</head>`);
+  // Functions, since a string's `$&` and the like stand for the match.
+  html = html.replace(
+    "</head>",
+    (end) => `${rendered?.head ?? ""}${tags.head}${end}`,
+  );
   html = beforeBlocking(html, routing);
   if (rendered?.body) {
     html = html.replace(BODY, (tag) => `${tag}${rendered.body ?? ""}`);
   }
-  html = html.replace("</body>", `${tags.body}</body>`);
+  html = html.replace("</body>", (end) => `${tags.body}${end}`);
   if (options.minify) html = collapseSpace(html);
   await Bun.write(build.file(page), html);
   if (options.inlineCss) await deleteUnlinkedSheets(build, result, publicPath);
@@ -239,7 +243,7 @@ function beforeBlocking(html: string, tag: string): string {
   const head = html.search(/<head\b[^>]*>/i);
   const end = html.indexOf("</head>");
   if (head === -1 || end === -1)
-    return html.replace("</head>", `${tag}</head>`);
+    return html.replace("</head>", (close) => `${tag}${close}`);
   const found = BLOCKING.exec(html.slice(head, end));
   const at = found ? head + found.index : end;
   return `${html.slice(0, at)}${tag}${html.slice(at)}`;
