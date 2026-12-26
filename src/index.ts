@@ -237,6 +237,7 @@ async function finish(
 // and its preloads start as the page parses.
 const BLOCKING =
   /<link\b[^>]*\brel=["']?stylesheet\b[^>]*>|<style\b|<script\b/i;
+const COMMENT = /<!--[\s\S]*?-->/g;
 
 function beforeBlocking(html: string, tag: string): string {
   if (tag === "") return html;
@@ -244,7 +245,11 @@ function beforeBlocking(html: string, tag: string): string {
   const end = html.indexOf("</head>");
   if (head === -1 || end === -1)
     return html.replace("</head>", (close) => `${tag}${close}`);
-  const found = BLOCKING.exec(html.slice(head, end));
+  // At the same offsets, so a tag in a comment isn't found.
+  const uncommented = html
+    .slice(head, end)
+    .replace(COMMENT, (comment) => " ".repeat(comment.length));
+  const found = BLOCKING.exec(uncommented);
   const at = found ? head + found.index : end;
   return `${html.slice(0, at)}${tag}${html.slice(at)}`;
 }
